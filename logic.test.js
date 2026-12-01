@@ -36,6 +36,32 @@ test('lastSessionFor picks latest prior date, works with __proto__ name', () => 
   assert.equal(g.get('__proto__').length, 4);
 });
 
+test('buildSetRows: planned rows, logged sets locked, prefill, extra/fewer sets', () => {
+  const last = [{ set: 1, reps: 10, weight: 40 }, { set: 2, reps: 8, weight: 42.5 }];
+  const today = [{ set: 1, reps: 12, weight: 45 }];
+  let rows = L.buildSetRows({ planned: 4, today, last, targetReps: 10, targetWeight: 35 });
+  assert.equal(rows.length, 4);
+  assert.deepEqual(rows[0], { set: 1, log: today[0], reps: 12, weight: 45 }); // logged values win
+  assert.deepEqual([rows[1].reps, rows[1].weight], [8, 42.5]); // same set # from last session
+  assert.deepEqual([rows[3].reps, rows[3].weight], [10, 35]); // no history for set 4 -> plan target
+  assert.equal(L.buildSetRows({ planned: 4, extra: 1, today, last }).length, 5); // + set
+  assert.equal(L.buildSetRows({ planned: 4, extra: -3, today, last }).length, 1); // - set, floor at logged
+  assert.equal(L.buildSetRows({ planned: 2, today: [{ set: 3, reps: 5, weight: 1 }] }).length, 3); // logged beyond plan still shows
+  const edits = new Map([[2, { reps: '6', weight: '50' }]]);
+  rows = L.buildSetRows({ planned: 3, today, last, edits });
+  assert.deepEqual([rows[1].reps, rows[1].weight], ['6', '50']); // typed values survive re-render
+});
+
+test('propagateWeight fills later unlogged sets only, never reps', () => {
+  const rows = L.buildSetRows({ planned: 4, today: [{ set: 3, reps: 5, weight: 30 }], targetReps: 10, targetWeight: 40 });
+  const edits = new Map([[4, { reps: '7' }]]);
+  const changed = L.propagateWeight(edits, rows, 1, '50');
+  assert.deepEqual(changed, [2, 4]); // set 3 is logged -> untouched; set 1 is the one typed in
+  assert.equal(edits.get(2).weight, '50');
+  assert.deepEqual(edits.get(4), { reps: '7', weight: '50' });
+  assert.equal(edits.get(2).reps, undefined);
+});
+
 test('planUpdateRange pads with blanks over old rows', () => {
   const r = L.planUpdateRange('Workouts', [L.workoutToRow({ day: 'Mon', exercise: 'Bench', sets: '3', reps: '8-12' })], 3);
   assert.equal(r.range, 'Workouts!A2');

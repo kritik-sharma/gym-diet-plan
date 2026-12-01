@@ -78,6 +78,16 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accen
 .card > button.primary { width: 100%; margin-top: 12px; }
 .hint { font-size: .9rem; color: var(--muted); }
 .sets { margin: 6px 0 4px; padding-left: 20px; }
+.set-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.set-row { display: grid; grid-template-columns: 3.2rem 1fr 1fr auto; align-items: center; gap: 8px; }
+.set-row.logged { grid-template-columns: 3.2rem 1fr auto; min-height: 44px; color: var(--muted); }
+.set-no { font-size: .85rem; font-weight: 600; color: var(--muted); }
+.unit { position: relative; display: block; }
+.unit input { padding-right: 2.6rem; }
+.unit span { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: .8rem; color: var(--muted); pointer-events: none; }
+.tick { color: var(--accent); font-weight: 700; font-size: 1.2rem; padding: 0 12px; }
+.set-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.set-actions button.secondary { margin: 0; }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
 .field { display: grid; gap: 4px; font-size: .85rem; color: var(--muted); }
 .field input, .field select { color: var(--text); font-size: 1rem; }

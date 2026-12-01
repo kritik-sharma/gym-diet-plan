@@ -148,7 +148,7 @@ async function signIn() {
 function signOut() {
   if (token) google.accounts.oauth2.revoke(token, () => {});
   token = null; lastGrant = null; user = null; sheetId = null;
-  data = emptyData(); draft = null;
+  data = emptyData(); draft = null; session.clear();
   $('authbar').hidden = true;
   setStatus('');
   $('app').hidden = true;
@@ -342,31 +342,81 @@ function cardHead(title, sub) {
   return h('header', { className: 'card-head' }, h('h3', { textContent: title }), sub ? h('span', { className: 'muted', textContent: sub }) : null);
 }
 
+// Today's per-exercise session state, in memory only: +/- set count and typed-but-unlogged values.
+// The plan is never changed from here; only logs are written.
+const session = new Map();
+function sessionFor(today, exercise) {
+  const k = `${today}|${exercise.toLowerCase()}`;
+  if (!session.has(k)) session.set(k, { extra: 0, edits: new Map() });
+  return session.get(k);
+}
+
 function strengthCard(w, today) {
-  const done = data.strength.filter((s) => s.date === today && eq(s.exercise, w.exercise)).sort((a, b) => (a.set ?? 0) - (b.set ?? 0));
+  const done = data.strength.filter((s) => s.date === today && eq(s.exercise, w.exercise));
   const last = L.lastSessionFor(data.strength, w.exercise, today);
-  const prev = done.at(-1) ?? last.at(-1);
-  const reps = field('Reps', prev?.reps ?? L.num(w.reps) ?? '');
-  const weight = field('Weight (kg)', prev?.weight ?? L.num(w.weight) ?? '');
-  const add = () => {
-    const r = L.num(reps.input.value);
-    const wt = L.num(weight.input.value);
-    if (r == null || r <= 0) return setStatus('Enter the number of reps.', true);
-    if (wt != null && wt < 0) return setStatus('Weight cannot be negative.', true);
-    setStatus('');
-    logEntry('StrengthLog', L.strengthToRow({
-      id: crypto.randomUUID(), ts: new Date().toISOString(), date: today, exercise: w.exercise,
-      set: done.length + 1, reps: r, weight: wt ?? 0, notes: '',
-    }));
+  const planned = Math.min(Math.max(parseInt(w.sets, 10) || 1, 1), 20);
+  const st = sessionFor(today, w.exercise);
+  const rows = L.buildSetRows({
+    planned, extra: st.extra, today: done, last,
+    targetReps: L.num(w.reps), targetWeight: L.num(w.weight), edits: st.edits,
+  });
+  const weightInputs = new Map();
+
+  const numInput = (value, label, oninput) => {
+    const input = h('input', { type: 'number', inputMode: 'decimal', step: 'any', min: '0', value: value == null ? '' : String(value), ariaLabel: label });
+    input.oninput = () => oninput(input.value);
+    return input;
   };
+  const edit = (set, key, value) => st.edits.set(set, { ...st.edits.get(set), [key]: value });
+
+  const rowEl = (r) => {
+    const name = h('span', { className: 'set-no', textContent: `Set ${r.set}` });
+    if (r.log) {
+      return h('li', { className: 'set-row logged' }, name,
+        h('span', { className: 'set-done', textContent: `${r.reps ?? '?'} reps × ${r.weight ?? 0} kg` }),
+        h('span', { className: 'tick', textContent: '✓', ariaLabel: 'logged' }));
+    }
+    const reps = numInput(r.reps, `Set ${r.set} reps`, (v) => edit(r.set, 'reps', v));
+    const weight = numInput(r.weight, `Set ${r.set} weight in kg`, (v) => {
+      edit(r.set, 'weight', v);
+      for (const n of L.propagateWeight(st.edits, rows, r.set, v)) weightInputs.get(n).value = v;
+    });
+    weightInputs.set(r.set, weight);
+    const log = () => {
+      const rp = L.num(reps.value);
+      const wt = L.num(weight.value);
+      if (rp == null || rp <= 0) return setStatus(`Enter reps for set ${r.set}.`, true);
+      if (wt != null && wt < 0) return setStatus('Weight cannot be negative.', true);
+      setStatus('');
+      logEntry('StrengthLog', L.strengthToRow({
+        id: crypto.randomUUID(), ts: new Date().toISOString(), date: today, exercise: w.exercise,
+        set: r.set, reps: rp, weight: wt ?? 0, notes: '',
+      }));
+    };
+    return h('li', { className: 'set-row' }, name,
+      h('label', { className: 'unit' }, reps, h('span', { textContent: 'reps' })),
+      h('label', { className: 'unit' }, weight, h('span', { textContent: 'kg' })),
+      h('button', { type: 'button', className: 'primary', textContent: 'Done', onclick: log }));
+  };
+
+  const lastRow = rows.at(-1);
+  const canRemove = rows.length > 1 && !lastRow.log;
   const target = `${w.sets || '?'} × ${w.reps || '?'}${w.weight ? ` @ ${w.weight} kg` : ''}`;
   return h('article', { className: 'card' },
     cardHead(w.exercise, target),
     w.notes ? h('p', { className: 'muted', textContent: w.notes }) : null,
     last.length ? h('p', { className: 'hint', textContent: `Last time (${last[0].date}): ${L.formatSets(last)}` }) : null,
-    done.length ? h('ol', { className: 'sets' }, done.map((s) => h('li', { textContent: `${s.reps ?? '?'} reps × ${s.weight ?? 0} kg` }))) : null,
-    h('div', { className: 'grid' }, reps.label, weight.label),
-    h('button', { type: 'button', className: 'primary', textContent: `Add set ${done.length + 1}`, onclick: add }));
+    h('ol', { className: 'set-list' }, rows.map(rowEl)),
+    h('div', { className: 'set-actions' },
+      h('button', { type: 'button', className: 'secondary', textContent: '− set', disabled: !canRemove, onclick: () => {
+        st.edits.delete(lastRow.set);
+        st.extra = rows.length - 1 - planned;
+        render();
+      } }),
+      h('button', { type: 'button', className: 'secondary', textContent: '+ set', onclick: () => {
+        st.extra = rows.length + 1 - planned;
+        render();
+      } })));
 }
 
 function cardioCard(w, today) {

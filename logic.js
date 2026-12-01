@@ -100,6 +100,38 @@ export function formatSets(sets) {
   return sets.map((s) => `${f(s.reps)}×${f(s.weight)}`).join(', ') + ' kg';
 }
 
+// Today's set rows for one exercise: one per planned set (+/- today's extra), never fewer than logged.
+// Value precedence: logged > typed today (edits) > same set # last session > plan target.
+export function buildSetRows({ planned, extra = 0, today = [], last = [], targetReps = null, targetWeight = null, edits = new Map() }) {
+  const logged = new Map(today.filter((s) => s.set != null).map((s) => [s.set, s]));
+  const floor = Math.max(1, today.length, ...logged.keys());
+  const count = Math.max(planned + extra, floor);
+  const rows = [];
+  for (let set = 1; set <= count; set++) {
+    const log = logged.get(set) ?? null;
+    const prev = last.find((s) => s.set === set);
+    const e = edits.get(set) ?? {};
+    rows.push({
+      set,
+      log,
+      reps: log ? log.reps : (e.reps ?? prev?.reps ?? targetReps ?? ''),
+      weight: log ? log.weight : (e.weight ?? prev?.weight ?? targetWeight ?? ''),
+    });
+  }
+  return rows;
+}
+
+// Typing a weight in set `fromSet` carries it to every later set that isn't logged yet. Reps never carry.
+export function propagateWeight(edits, rows, fromSet, weight) {
+  const changed = [];
+  for (const r of rows) {
+    if (r.set <= fromSet || r.log) continue;
+    edits.set(r.set, { ...edits.get(r.set), weight });
+    changed.push(r.set);
+  }
+  return changed;
+}
+
 export const dayTotals = (meals) =>
   meals.reduce((t, m) => ({ cal: t.cal + (num(m.cal) ?? 0), protein: t.protein + (num(m.protein) ?? 0) }), { cal: 0, protein: 0 });
 
