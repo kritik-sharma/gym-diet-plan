@@ -1,0 +1,135 @@
+// Pure functions: parsing untrusted sheet data, building rows, grouping. No DOM, no network.
+
+export const HEADERS = {
+  Workouts: ['Day', 'Exercise', 'Type', 'Sets', 'Target reps', 'Target weight (kg)', 'Notes'],
+  Diet: ['Day', 'Meal', 'Time', 'Food', 'Quantity', 'Calories', 'Protein (g)'],
+  StrengthLog: ['ID', 'Timestamp', 'Date', 'Exercise', 'Set #', 'Reps', 'Weight (kg)', 'Notes'],
+  CardioLog: ['ID', 'Timestamp', 'Date', 'Activity', 'Duration (min)', 'Distance (km)', 'Resistance/Level', 'Incline (%)', 'Speed (km/h)', 'Notes'],
+};
+
+export const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+export const dayName = (d = new Date()) => DAYS[(d.getDay() + 6) % 7];
+export const localDate = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export const daysAgo = (n, from = new Date()) => localDate(new Date(from.getFullYear(), from.getMonth(), from.getDate() - n));
+
+export const str = (v) => (v == null ? '' : String(v).trim());
+export const num = (v) => {
+  if (typeof v === 'boolean') return null;
+  const s = str(v);
+  if (s === '') return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+};
+// Numbers go to the sheet as numbers (so Sheets charts work), everything else as plain text.
+export const cell = (v) => num(v) ?? str(v);
+
+const rows = (v) => (Array.isArray(v) ? v.filter(Array.isArray) : []);
+const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+const dedupe = (items) => {
+  const seen = new Set();
+  return items.filter((i) => !i.id || (!seen.has(i.id) && seen.add(i.id)));
+};
+
+export const parseWorkouts = (values) =>
+  rows(values)
+    .map((r) => ({
+      day: str(r[0]), exercise: str(r[1]), type: same(str(r[2]), 'cardio') ? 'cardio' : 'strength',
+      sets: str(r[3]), reps: str(r[4]), weight: str(r[5]), notes: str(r[6]),
+    }))
+    .filter((w) => w.exercise);
+
+export const parseDiet = (values) =>
+  rows(values)
+    .map((r) => ({
+      day: str(r[0]), meal: str(r[1]), time: str(r[2]), food: str(r[3]), qty: str(r[4]),
+      cal: str(r[5]), protein: str(r[6]),
+    }))
+    .filter((m) => m.meal || m.food);
+
+export const parseStrengthLog = (values) =>
+  dedupe(
+    rows(values)
+      .map((r) => ({
+        id: str(r[0]), ts: str(r[1]), date: str(r[2]), exercise: str(r[3]),
+        set: num(r[4]), reps: num(r[5]), weight: num(r[6]), notes: str(r[7]),
+      }))
+      .filter((s) => s.date && s.exercise),
+  );
+
+export const parseCardioLog = (values) =>
+  dedupe(
+    rows(values)
+      .map((r) => ({
+        id: str(r[0]), ts: str(r[1]), date: str(r[2]), activity: str(r[3]),
+        duration: num(r[4]), distance: num(r[5]), resistance: str(r[6]),
+        incline: num(r[7]), speed: num(r[8]), notes: str(r[9]),
+      }))
+      .filter((c) => c.date && c.activity),
+  );
+
+export const workoutToRow = (w) =>
+  [str(w.day), str(w.exercise), w.type === 'cardio' ? 'cardio' : 'strength', cell(w.sets), cell(w.reps), cell(w.weight), str(w.notes)];
+export const mealToRow = (m) =>
+  [str(m.day), str(m.meal), str(m.time), str(m.food), str(m.qty), cell(m.cal), cell(m.protein)];
+export const strengthToRow = (s) =>
+  [str(s.id), str(s.ts), str(s.date), str(s.exercise), cell(s.set), cell(s.reps), cell(s.weight), str(s.notes)];
+export const cardioToRow = (c) =>
+  [str(c.id), str(c.ts), str(c.date), str(c.activity), cell(c.duration), cell(c.distance),
+    cell(c.resistance), cell(c.incline), cell(c.speed), str(c.notes)];
+
+export const rowsForDay = (items, day) => items.filter((i) => i.day === day);
+const dayIndex = (d) => (DAYS.includes(d) ? DAYS.indexOf(d) : DAYS.length);
+export const sortByDay = (items) => items.slice().sort((a, b) => dayIndex(a.day) - dayIndex(b.day));
+
+// Sets from the most recent date before `beforeDate` on which `exercise` was logged.
+export function lastSessionFor(log, exercise, beforeDate) {
+  const prior = log.filter((s) => same(s.exercise, exercise) && s.date < beforeDate);
+  if (!prior.length) return [];
+  const last = prior.reduce((m, s) => (s.date > m ? s.date : m), '');
+  return prior.filter((s) => s.date === last).sort((a, b) => (a.set ?? 0) - (b.set ?? 0));
+}
+
+export function formatSets(sets) {
+  if (!sets.length) return '';
+  const f = (v) => (v == null ? '?' : String(v));
+  const first = sets[0];
+  if (sets.every((s) => s.reps === first.reps && s.weight === first.weight)) {
+    return `${sets.length}×${f(first.reps)} @ ${f(first.weight)} kg`;
+  }
+  return sets.map((s) => `${f(s.reps)}×${f(s.weight)}`).join(', ') + ' kg';
+}
+
+export const dayTotals = (meals) =>
+  meals.reduce((t, m) => ({ cal: t.cal + (num(m.cal) ?? 0), protein: t.protein + (num(m.protein) ?? 0) }), { cal: 0, protein: 0 });
+
+export function groupBy(items, keyFn) {
+  const m = new Map();
+  for (const i of items) {
+    const k = keyFn(i);
+    if (!m.has(k)) m.set(k, []);
+    m.get(k).push(i);
+  }
+  return m;
+}
+
+// Map<date, {strength, cardio}>, newest first, only dates >= sinceDate.
+export function historyByDate(strength, cardio, sinceDate) {
+  const m = new Map();
+  const slot = (d) => m.get(d) ?? m.set(d, { strength: [], cardio: [] }).get(d);
+  for (const s of strength) if (s.date >= sinceDate) slot(s.date).strength.push(s);
+  for (const c of cardio) if (c.date >= sinceDate) slot(c.date).cardio.push(c);
+  return new Map([...m].sort((a, b) => (a[0] < b[0] ? 1 : -1)));
+}
+
+// One values.batchUpdate range that overwrites a plan tab in place: new rows, then blanks
+// over any leftover old rows. No separate clear, so a dropped connection can't wipe the plan.
+export function planUpdateRange(tab, rowArrays, oldRowCount) {
+  const width = HEADERS[tab].length;
+  const values = rowArrays.map((r) => Array.from({ length: width }, (_, i) => r[i] ?? ''));
+  while (values.length < oldRowCount) values.push(Array(width).fill(''));
+  return values.length ? { range: `${tab}!A2`, values } : null;
+}
+
+export const queueForOwner = (queue, owner) =>
+  (Array.isArray(queue) ? queue : []).filter((i) => i && typeof i === 'object' && i.owner === owner);

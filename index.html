@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f766e">
+  <title>Gym Tracker</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <!-- Only third-party script. No SRI: Google updates this file in place (accepted risk). -->
+  <script src="https://accounts.google.com/gsi/client"></script>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div id="authbar" class="bar" hidden>
+    <span id="authmsg"></span>
+    <button id="authbtn" type="button" class="primary"></button>
+  </div>
+  <p id="status" class="status" role="status" hidden></p>
+
+  <main id="signin" class="signin">
+    <img src="/icon.svg" alt="" width="72" height="72">
+    <h1>Gym Tracker</h1>
+    <p class="muted">Workouts, diet and progress, saved to a Google Sheet in your own Drive.</p>
+    <button id="signin-btn" type="button" class="primary">Sign in with Google</button>
+  </main>
+
+  <div id="app" hidden>
+    <header class="top">
+      <strong>Gym Tracker</strong>
+      <span id="pending" class="badge" hidden></span>
+      <span id="who" class="muted who"></span>
+      <button id="signout" type="button" class="link">Sign out</button>
+    </header>
+    <main class="views">
+      <section id="view-today"></section>
+      <section id="view-diet" hidden></section>
+      <section id="view-plan" hidden></section>
+      <section id="view-history" hidden></section>
+    </main>
+    <nav class="tabs" aria-label="Sections">
+      <button type="button" data-view="today">Today</button>
+      <button type="button" data-view="diet">Diet</button>
+      <button type="button" data-view="plan">Plan</button>
+      <button type="button" data-view="history">History</button>
+    </nav>
+  </div>
+</body>
+</html>

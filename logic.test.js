@@ -1,0 +1,61 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as L from './logic.js';
+
+test('strength log: defensive parse, dedupe by ID, roundtrip', () => {
+  const row = L.strengthToRow({ id: 'a', ts: 't', date: '2026-12-01', exercise: 'Bench', set: 1, reps: '10', weight: '40.5', notes: '=1+1' });
+  assert.deepEqual(row, ['a', 't', '2026-12-01', 'Bench', 1, 10, 40.5, '=1+1']);
+  const parsed = L.parseStrengthLog([row, row, ['', 't', '2026-12-01', 'Squat', 'x', 5], 'junk', null, ['b']]);
+  assert.equal(parsed.length, 2); // duplicate ID dropped, rows without date/exercise dropped
+  assert.equal(parsed[0].notes, '=1+1');
+  assert.equal(parsed[1].set, null); // non-numeric -> null
+  assert.equal(parsed[1].notes, ''); // missing column -> ''
+  assert.deepEqual(L.parseStrengthLog(undefined), []);
+});
+
+test('cardio log roundtrip keeps text resistance', () => {
+  const c = { id: 'c1', ts: 't', date: '2026-12-01', activity: 'Bike', duration: '30', distance: '', resistance: 'lvl 6', incline: '2', speed: '', notes: '' };
+  const [p] = L.parseCardioLog([L.cardioToRow(c)]);
+  assert.equal(p.duration, 30);
+  assert.equal(p.distance, null);
+  assert.equal(p.resistance, 'lvl 6');
+});
+
+test('lastSessionFor picks latest prior date, works with __proto__ name', () => {
+  const log = [
+    { exercise: '__proto__', date: '2026-11-20', set: 1, reps: 8, weight: 30 },
+    { exercise: '__proto__', date: '2026-11-27', set: 2, reps: 10, weight: 40 },
+    { exercise: '__proto__', date: '2026-11-27', set: 1, reps: 10, weight: 40 },
+    { exercise: '__proto__', date: '2026-12-01', set: 1, reps: 12, weight: 50 },
+  ];
+  const last = L.lastSessionFor(log, '__PROTO__', '2026-12-01');
+  assert.deepEqual(last.map((s) => s.set), [1, 2]);
+  assert.equal(L.formatSets(last), '2×10 @ 40 kg');
+  assert.equal(L.formatSets([{ reps: 10, weight: 40 }, { reps: 8, weight: 45 }]), '10×40, 8×45 kg');
+  const g = L.groupBy(log, (s) => s.exercise);
+  assert.equal(g.get('__proto__').length, 4);
+});
+
+test('planUpdateRange pads with blanks over old rows', () => {
+  const r = L.planUpdateRange('Workouts', [L.workoutToRow({ day: 'Mon', exercise: 'Bench', sets: '3', reps: '8-12' })], 3);
+  assert.equal(r.range, 'Workouts!A2');
+  assert.equal(r.values.length, 3);
+  assert.deepEqual(r.values[0], ['Mon', 'Bench', 'strength', 3, '8-12', '', '']);
+  assert.deepEqual(r.values[2], Array(7).fill(''));
+  assert.equal(L.planUpdateRange('Diet', [], 0), null);
+});
+
+test('queueForOwner filters by owner and survives junk', () => {
+  const q = [{ owner: 'A', id: 1 }, { owner: 'B', id: 2 }, null, 'x'];
+  assert.deepEqual(L.queueForOwner(q, 'A').map((i) => i.id), [1]);
+  assert.deepEqual(L.queueForOwner('nope', 'A'), []);
+});
+
+test('diet totals, day helpers, history ordering', () => {
+  assert.deepEqual(L.dayTotals([{ cal: '500', protein: '30' }, { cal: 'abc', protein: 20 }]), { cal: 500, protein: 50 });
+  assert.equal(L.dayName(new Date(2026, 11, 1)), 'Tue');
+  assert.equal(L.daysAgo(1, new Date(2026, 0, 1)), '2025-12-31');
+  assert.deepEqual(L.sortByDay([{ day: 'Sun' }, { day: '??' }, { day: 'Mon' }]).map((x) => x.day), ['Mon', 'Sun', '??']);
+  const h = L.historyByDate([{ date: '2026-11-01' }, { date: '2026-12-01' }], [{ date: '2026-11-30' }], '2026-11-15');
+  assert.deepEqual([...h.keys()], ['2026-12-01', '2026-11-30']);
+});
