@@ -6,7 +6,7 @@ import * as L from './logic.js';
 // Public OAuth client IDs (not secrets). Separate clients so prod never allows localhost. See README.
 const CLIENT_ID = location.hostname === 'localhost'
   ? 'YOUR_DEV_CLIENT_ID.apps.googleusercontent.com'
-  : 'YOUR_PROD_CLIENT_ID.apps.googleusercontent.com';
+  : '20003004397-k2f7qn5ovg58rpv13lt8q7a6f68qeq1s.apps.googleusercontent.com';
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
 const DRIVE = 'https://www.googleapis.com/drive/v3';
