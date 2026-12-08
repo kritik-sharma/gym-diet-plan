@@ -36,6 +36,7 @@ Tabs are created automatically on first sign-in. You can view or chart them in G
 | Diet | Day, Meal, Time, Food, Quantity, Calories, Protein (g) |
 | StrengthLog | ID, Timestamp, Date, Exercise, Set #, Reps, Weight (kg), Notes |
 | CardioLog | ID, Timestamp, Date, Activity, Duration (min), Distance (km), Resistance/Level, Incline (%), Speed (km/h), Notes |
+| FoodLog | ID, Timestamp, Date, Food, Quantity, Calories, Protein (g) |
 
 The app finds the sheet by a hidden Drive property, not by name, so renaming or moving it is fine. Don't rename the tabs, though.
 

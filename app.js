@@ -10,8 +10,8 @@ const CLIENT_ID = location.hostname === 'localhost'
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
 const DRIVE = 'https://www.googleapis.com/drive/v3';
-const RANGES = ['Workouts!A2:G', 'Diet!A2:G', 'StrengthLog!A2:H', 'CardioLog!A2:J'];
-const LOG_TABS = ['StrengthLog', 'CardioLog'];
+const RANGES = ['Workouts!A2:G', 'Diet!A2:G', 'StrengthLog!A2:H', 'CardioLog!A2:J', 'FoodLog!A2:G'];
+const LOG_TABS = ['StrengthLog', 'CardioLog', 'FoodLog'];
 
 // ---- state: the token lives only in this variable ----
 let token = null;
@@ -24,7 +24,7 @@ let draft = null;
 let planDay = L.dayName();
 let view = 'today';
 
-function emptyData() { return { workouts: [], diet: [], strength: [], cardio: [] }; }
+function emptyData() { return { workouts: [], diet: [], strength: [], cardio: [], food: [] }; }
 const $ = (id) => document.getElementById(id);
 const eq = (a, b) => a.toLowerCase() === b.toLowerCase();
 
@@ -237,7 +237,7 @@ async function batchGet(ranges) {
 }
 
 async function loadAll() {
-  const [w, d, s, c] = await batchGet(RANGES);
+  const [w, d, s, c, f] = await batchGet(RANGES);
   snapshot = { Workouts: JSON.stringify(w), Diet: JSON.stringify(d) };
   const q = readQueue(user.id); // show queued (unsynced) logs too; IDs dedupe once they land
   const queued = (tab) => q.filter((i) => i.tab === tab).map((i) => i.row);
@@ -246,6 +246,7 @@ async function loadAll() {
     diet: L.parseDiet(d),
     strength: L.parseStrengthLog([...s, ...queued('StrengthLog')]),
     cardio: L.parseCardioLog([...c, ...queued('CardioLog')]),
+    food: L.parseFoodLog([...f, ...queued('FoodLog')]),
   };
   draft = null;
 }
@@ -266,7 +267,8 @@ function logEntry(tab, row) {
   const owner = user.id;
   writeQueue(owner, [...readQueue(owner), { owner, tab, id: row[0], row }]);
   if (tab === 'StrengthLog') data.strength.push(...L.parseStrengthLog([row]));
-  else data.cardio.push(...L.parseCardioLog([row]));
+  else if (tab === 'CardioLog') data.cardio.push(...L.parseCardioLog([row]));
+  else data.food.push(...L.parseFoodLog([row]));
   render();
   flush();
 }
@@ -469,20 +471,80 @@ function cardioCard(w, today) {
 }
 
 function renderDiet() {
+  const today = L.localDate();
   const day = L.dayName();
   const meals = L.rowsForDay(data.diet, day).sort((a, b) => a.time.localeCompare(b.time));
-  const t = L.dayTotals(meals);
+  const planned = L.dayTotals(meals);
+  const eaten = data.food.filter((x) => x.date === today);
+  const ate = L.dayTotals(eaten);
+  const vs = (a, b) => (b ? `${a} / ${b}` : `${a}`);
+  const logFood = (v) => logEntry('FoodLog', L.foodToRow({ id: crypto.randomUUID(), ts: new Date().toISOString(), date: today, ...v }));
+
+  const f = {
+    food: field('Food', '', 'text'), qty: field('Quantity', '', 'text'),
+    cal: field('Calories (est.)'), protein: field('Protein (g)'),
+  };
+  const add = () => {
+    const v = Object.fromEntries(Object.entries(f).map(([k, x]) => [k, x.input.value]));
+    if (!L.str(v.food)) return setStatus('Enter what you ate.', true);
+    if ((L.num(v.cal) ?? 0) < 0 || (L.num(v.protein) ?? 0) < 0) return setStatus('Calories and protein cannot be negative.', true);
+    setStatus('');
+    logFood(v);
+  };
+
   const root = $('view-diet');
   root.replaceChildren(
-    h('h2', { textContent: `${day} meals` }),
-    h('p', { className: 'totals', textContent: `${t.cal} kcal · ${t.protein} g protein` }));
+    h('h2', { textContent: `${day} · ${today}` }),
+    h('p', { className: 'totals', textContent: `Eaten: ${vs(ate.cal, planned.cal)} kcal · ${vs(ate.protein, planned.protein)} g protein` }),
+    h('article', { className: 'card' }, cardHead('Log food'),
+      h('div', { className: 'grid' }, Object.values(f).map((x) => x.label)),
+      h('button', { type: 'button', className: 'primary', textContent: 'Log food', onclick: add })));
+  if (eaten.length) root.append(h('article', { className: 'card' }, cardHead('Eaten today'), h('ul', { className: 'sets' }, eaten.map(foodItem))));
+  root.append(h('h3', { textContent: `${day}'s planned meals` }));
   if (!meals.length) root.append(h('p', { className: 'empty', textContent: `No meals planned for ${day}. Add some in Plan.` }));
   for (const m of meals) {
     const macros = [m.cal && `${m.cal} kcal`, m.protein && `${m.protein} g protein`].filter(Boolean).join(' · ');
     root.append(h('article', { className: 'card' },
       cardHead(m.meal || 'Meal', m.time),
       h('p', { textContent: [m.food, m.qty].filter(Boolean).join(' — ') }),
-      macros ? h('p', { className: 'muted', textContent: macros }) : null));
+      macros ? h('p', { className: 'muted', textContent: macros }) : null,
+      h('button', { type: 'button', className: 'secondary', textContent: 'Ate this', onclick: () =>
+        logFood({ food: m.food || m.meal, qty: m.qty, cal: m.cal, protein: m.protein }) })));
+  }
+}
+
+const foodItem = (x) => h('li', {}, h('strong', { textContent: x.food }),
+  [x.qty && ` (${x.qty})`, x.cal != null && ` · ${x.cal} kcal`, x.protein != null && ` · ${x.protein} g protein`].filter(Boolean).join(''),
+  h('button', { type: 'button', className: 'link danger', textContent: 'Delete', ariaLabel: `Delete ${x.food}`, onclick: () => deleteFood(x) }));
+
+// Removes a food entry: from the offline queue if it hasn't synced yet, else its row(s) in the sheet.
+// Holds the flush lock so a sync can't land the row mid-delete.
+async function deleteFood(x) {
+  if (!confirm(`Delete "${x.food}"?`)) return;
+  const owner = user.id;
+  const run = async () => {
+    const q = readQueue(owner);
+    if (q.some((i) => i.id === x.id)) return writeQueue(owner, q.filter((i) => i.id !== x.id));
+    const [[col], meta] = await Promise.all([
+      batchGet(['FoodLog!A2:A']),
+      api(`${SHEETS}/${sheetId}?fields=sheets.properties(sheetId,title)`),
+    ]);
+    const tab = meta.sheets.find((s) => s.properties.title === 'FoodLog')?.properties.sheetId;
+    if (tab == null) return; // no FoodLog tab: nothing in the sheet to delete
+    // ponytail: read-then-delete by index; a concurrent delete on another device in between could shift rows.
+    const requests = L.rowIndexesOf(col, x.id).map((i) => ({ deleteDimension: { range: { sheetId: tab, dimension: 'ROWS', startIndex: i, endIndex: i + 1 } } }));
+    if (requests.length) await api(`${SHEETS}/${sheetId}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests }) });
+  };
+  try {
+    setStatus('Deleting…');
+    if (navigator.locks) await navigator.locks.request('gt-flush', run);
+    else await run();
+    if (user?.id !== owner) return;
+    data.food = data.food.filter((f) => f.id !== x.id);
+    setStatus('');
+    render();
+  } catch (e) {
+    fail(e, 'Could not delete. Try again.');
   }
 }
 
@@ -562,18 +624,21 @@ async function savePlan() {
 }
 
 function renderHistory() {
-  const hist = L.historyByDate(data.strength, data.cardio, L.daysAgo(30));
+  const hist = L.historyByDate(data, L.daysAgo(30));
   const root = $('view-history');
   root.replaceChildren(
     h('h2', { textContent: 'Last 30 days' }),
     h('a', { href: `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/edit`, target: '_blank', rel: 'noopener noreferrer', textContent: 'Open in Google Sheets ↗' }));
   if (!hist.size) root.append(h('p', { className: 'empty', textContent: 'Nothing logged yet.' }));
-  for (const [date, { strength, cardio }] of hist) {
+  for (const [date, { strength, cardio, food }] of hist) {
     const sets = L.groupBy(strength.sort((a, b) => (a.set ?? 0) - (b.set ?? 0)), (s) => s.exercise);
-    root.append(h('article', { className: 'card' }, cardHead(`${L.dayName(new Date(`${date}T12:00`))} · ${date}`),
-      h('ul', { className: 'sets' },
+    const t = L.dayTotals(food);
+    root.append(h('article', { className: 'card' },
+      cardHead(`${L.dayName(new Date(`${date}T12:00`))} · ${date}`, food.length ? `${t.cal} kcal · ${t.protein} g protein` : ''),
+      strength.length || cardio.length ? h('ul', { className: 'sets' },
         [...sets].map(([ex, s]) => h('li', {}, h('strong', { textContent: ex }), `: ${L.formatSets(s)}`)),
-        cardio.map((c) => h('li', {}, h('strong', { textContent: c.activity }), `: ${fmtCardio(c)}`)))));
+        cardio.map((c) => h('li', {}, h('strong', { textContent: c.activity }), `: ${fmtCardio(c)}`))) : null,
+      food.length ? h('ul', { className: 'sets' }, food.map(foodItem)) : null));
   }
 }
 

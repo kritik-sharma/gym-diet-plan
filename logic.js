@@ -5,6 +5,7 @@ export const HEADERS = {
   Diet: ['Day', 'Meal', 'Time', 'Food', 'Quantity', 'Calories', 'Protein (g)'],
   StrengthLog: ['ID', 'Timestamp', 'Date', 'Exercise', 'Set #', 'Reps', 'Weight (kg)', 'Notes'],
   CardioLog: ['ID', 'Timestamp', 'Date', 'Activity', 'Duration (min)', 'Distance (km)', 'Resistance/Level', 'Incline (%)', 'Speed (km/h)', 'Notes'],
+  FoodLog: ['ID', 'Timestamp', 'Date', 'Food', 'Quantity', 'Calories', 'Protein (g)'],
 };
 
 export const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -68,6 +69,16 @@ export const parseCardioLog = (values) =>
       .filter((c) => c.date && c.activity),
   );
 
+export const parseFoodLog = (values) =>
+  dedupe(
+    rows(values)
+      .map((r) => ({
+        id: str(r[0]), ts: str(r[1]), date: str(r[2]), food: str(r[3]), qty: str(r[4]),
+        cal: num(r[5]), protein: num(r[6]),
+      }))
+      .filter((f) => f.date && f.food),
+  );
+
 export const workoutToRow = (w) =>
   [str(w.day), str(w.exercise), w.type === 'cardio' ? 'cardio' : 'strength', cell(w.sets), cell(w.reps), cell(w.weight), str(w.notes)];
 export const mealToRow = (m) =>
@@ -77,6 +88,9 @@ export const strengthToRow = (s) =>
 export const cardioToRow = (c) =>
   [str(c.id), str(c.ts), str(c.date), str(c.activity), cell(c.duration), cell(c.distance),
     cell(c.resistance), cell(c.incline), cell(c.speed), str(c.notes)];
+
+export const foodToRow = (f) =>
+  [str(f.id), str(f.ts), str(f.date), str(f.food), str(f.qty), cell(f.cal), cell(f.protein)];
 
 export const rowsForDay = (items, day) => items.filter((i) => i.day === day);
 const dayIndex = (d) => (DAYS.includes(d) ? DAYS.indexOf(d) : DAYS.length);
@@ -145,14 +159,20 @@ export function groupBy(items, keyFn) {
   return m;
 }
 
-// Map<date, {strength, cardio}>, newest first, only dates >= sinceDate.
-export function historyByDate(strength, cardio, sinceDate) {
+// Map<date, {strength, cardio, food}>, newest first, only dates >= sinceDate.
+export function historyByDate({ strength = [], cardio = [], food = [] }, sinceDate) {
   const m = new Map();
-  const slot = (d) => m.get(d) ?? m.set(d, { strength: [], cardio: [] }).get(d);
+  const slot = (d) => m.get(d) ?? m.set(d, { strength: [], cardio: [], food: [] }).get(d);
   for (const s of strength) if (s.date >= sinceDate) slot(s.date).strength.push(s);
   for (const c of cardio) if (c.date >= sinceDate) slot(c.date).cardio.push(c);
+  for (const f of food) if (f.date >= sinceDate) slot(f.date).food.push(f);
   return new Map([...m].sort((a, b) => (a[0] < b[0] ? 1 : -1)));
 }
+
+// 0-based sheet row indexes (header = 0) of every data row with this ID, bottom first,
+// so deleting them in order never shifts a row still to be deleted. `values` is the tab's A2:A.
+export const rowIndexesOf = (values, id) =>
+  rows(values).map((r, i) => (str(r[0]) === id ? i + 1 : -1)).filter((i) => i > 0).reverse();
 
 // One values.batchUpdate range that overwrites a plan tab in place: new rows, then blanks
 // over any leftover old rows. No separate clear, so a dropped connection can't wipe the plan.

@@ -82,8 +82,9 @@ test('diet totals, day helpers, history ordering', () => {
   assert.equal(L.dayName(new Date(2026, 11, 1)), 'Tue');
   assert.equal(L.daysAgo(1, new Date(2026, 0, 1)), '2025-12-31');
   assert.deepEqual(L.sortByDay([{ day: 'Sun' }, { day: '??' }, { day: 'Mon' }]).map((x) => x.day), ['Mon', 'Sun', '??']);
-  const h = L.historyByDate([{ date: '2026-11-01' }, { date: '2026-12-01' }], [{ date: '2026-11-30' }], '2026-11-15');
-  assert.deepEqual([...h.keys()], ['2026-12-01', '2026-11-30']);
+  const h = L.historyByDate({ strength: [{ date: '2026-11-01' }, { date: '2026-12-01' }], cardio: [{ date: '2026-11-30' }], food: [{ date: '2026-12-02' }] }, '2026-11-15');
+  assert.deepEqual([...h.keys()], ['2026-12-02', '2026-12-01', '2026-11-30']);
+  assert.equal(h.get('2026-12-02').food.length, 1);
 });
 
 test('todayPlanDay: swap only applies on its own date, junk ignored', () => {
@@ -101,4 +102,22 @@ test('weekProgress: distinct logged dates since Monday vs planned days', () => {
   const cardio = [{ date: '2026-12-02' }];
   assert.deepEqual(L.weekProgress(plan, strength, cardio, wed), { done: 2, target: 6 }); // Sun before & future excluded
   assert.deepEqual(L.weekProgress([], [], [], wed), { done: 0, target: 0 });
+});
+
+test('food log: roundtrip, numbers kept, junk rows dropped, totals', () => {
+  const row = L.foodToRow({ id: 'f1', ts: 't', date: '2026-12-08', food: 'Rice', qty: '1 bowl', cal: '350', protein: '' });
+  assert.deepEqual(row, ['f1', 't', '2026-12-08', 'Rice', '1 bowl', 350, '']);
+  const parsed = L.parseFoodLog([row, row, ['f2', 't', '2026-12-08', ''], ['f3', 't', '2026-12-08', 'Egg', '', 'x', 6]]);
+  assert.equal(parsed.length, 2); // dup ID and row without food dropped
+  assert.equal(parsed[0].protein, null);
+  assert.equal(parsed[1].cal, null); // non-numeric -> null
+  assert.deepEqual(L.dayTotals(parsed), { cal: 350, protein: 6 });
+});
+
+test('rowIndexesOf: all matches incl. duplicates, bottom first, gaps keep positions', () => {
+  const col = [['a'], [], ['b'], ['a'], [' b ']];
+  assert.deepEqual(L.rowIndexesOf(col, 'b'), [5, 3]); // sheet rows 6 and 4 -> 0-based 5 and 3
+  assert.deepEqual(L.rowIndexesOf(col, 'a'), [4, 1]);
+  assert.deepEqual(L.rowIndexesOf(col, 'zz'), []);
+  assert.deepEqual(L.rowIndexesOf(undefined, 'a'), []);
 });
