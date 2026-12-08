@@ -328,13 +328,34 @@ const fmtCardio = (c) => [
   c.speed != null && `${c.speed} km/h`,
 ].filter(Boolean).join(' · ');
 
+// Today's workout swap (e.g. do Tue's missed plan on Wed). Per user, this device, today only; the plan itself is untouched.
+const swapKey = () => `gt:${user.id}:swap`;
+function readSwap() {
+  try { return JSON.parse(localStorage.getItem(swapKey())); } catch { return null; }
+}
+function setSwap(date, day) {
+  try {
+    if (day === L.dayName()) localStorage.removeItem(swapKey());
+    else localStorage.setItem(swapKey(), JSON.stringify({ date, day }));
+  } catch { setStatus('Could not save the swap on this device.', true); }
+  render();
+}
+
 function renderToday() {
   const today = L.localDate();
-  const day = L.dayName();
+  const weekday = L.dayName();
+  const day = L.todayPlanDay(readSwap(), today);
   const plan = L.rowsForDay(data.workouts, day);
   const root = $('view-today');
-  root.replaceChildren(h('h2', { textContent: `${day} · ${today}` }));
-  if (!plan.length) root.append(h('p', { className: 'empty', textContent: `No workout planned for ${day}. Add one in Plan.` }));
+  const pick = h('select', { onchange: () => setSwap(today, pick.value) },
+    L.DAYS.map((d) => h('option', { value: d, textContent: d === weekday ? `${d} (today)` : `${d}'s workout` })));
+  pick.value = day;
+  const wk = L.weekProgress(data.workouts, data.strength, data.cardio);
+  root.replaceChildren(
+    h('h2', { textContent: `${weekday} · ${today}` }),
+    h('label', { className: 'field' }, h('span', { textContent: 'Doing' }), pick));
+  if (wk.target) root.append(h('p', { className: 'totals', textContent: `This week: ${wk.done} / ${wk.target} gym days` }));
+  if (!plan.length) root.append(h('p', { className: 'empty', textContent: `No workout planned for ${day}. Pick another day above, or add one in Plan.` }));
   for (const w of plan) root.append(w.type === 'cardio' ? cardioCard(w, today) : strengthCard(w, today));
 }
 

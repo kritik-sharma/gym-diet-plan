@@ -165,3 +165,17 @@ export function planUpdateRange(tab, rowArrays, oldRowCount) {
 
 export const queueForOwner = (queue, owner) =>
   (Array.isArray(queue) ? queue : []).filter((i) => i && typeof i === 'object' && i.owner === owner);
+
+// Which plan day to show on Today: a swap saved for today's date (e.g. doing Tue's missed workout on Wed), else today's weekday.
+export function todayPlanDay(stored, date, d = new Date()) {
+  return stored && typeof stored === 'object' && stored.date === date && DAYS.includes(stored.day) ? stored.day : dayName(d);
+}
+
+// This week's (Mon..today) gym days vs. the plan: target = weekdays that have any exercise in the plan.
+export function weekProgress(workouts, strength, cardio, d = new Date()) {
+  const since = daysAgo((d.getDay() + 6) % 7, d);
+  const today = localDate(d);
+  const done = new Set([...strength, ...cardio].map((x) => x.date).filter((x) => x >= since && x <= today)).size;
+  const target = new Set(workouts.map((w) => w.day).filter((x) => DAYS.includes(x))).size;
+  return { done, target };
+}

@@ -85,3 +85,20 @@ test('diet totals, day helpers, history ordering', () => {
   const h = L.historyByDate([{ date: '2026-11-01' }, { date: '2026-12-01' }], [{ date: '2026-11-30' }], '2026-11-15');
   assert.deepEqual([...h.keys()], ['2026-12-01', '2026-11-30']);
 });
+
+test('todayPlanDay: swap only applies on its own date, junk ignored', () => {
+  const wed = new Date(2026, 11, 2);
+  assert.equal(L.todayPlanDay({ date: '2026-12-02', day: 'Tue' }, '2026-12-02', wed), 'Tue');
+  assert.equal(L.todayPlanDay({ date: '2026-12-01', day: 'Tue' }, '2026-12-02', wed), 'Wed'); // stale swap expires
+  assert.equal(L.todayPlanDay({ date: '2026-12-02', day: '__proto__' }, '2026-12-02', wed), 'Wed');
+  assert.equal(L.todayPlanDay(null, '2026-12-02', wed), 'Wed');
+});
+
+test('weekProgress: distinct logged dates since Monday vs planned days', () => {
+  const wed = new Date(2026, 11, 2); // week starts Mon 2026-11-30
+  const plan = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sat', 'junk'].map((day) => ({ day }));
+  const strength = [{ date: '2026-11-29' }, { date: '2026-11-30' }, { date: '2026-11-30' }, { date: '2026-12-03' }];
+  const cardio = [{ date: '2026-12-02' }];
+  assert.deepEqual(L.weekProgress(plan, strength, cardio, wed), { done: 2, target: 6 }); // Sun before & future excluded
+  assert.deepEqual(L.weekProgress([], [], [], wed), { done: 0, target: 0 });
+});
