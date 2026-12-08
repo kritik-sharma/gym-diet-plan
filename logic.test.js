@@ -121,3 +121,25 @@ test('rowIndexesOf: all matches incl. duplicates, bottom first, gaps keep positi
   assert.deepEqual(L.rowIndexesOf(col, 'zz'), []);
   assert.deepEqual(L.rowIndexesOf(undefined, 'a'), []);
 });
+
+test('weekDays: statuses for current and past weeks', () => {
+  const wed = new Date(2026, 11, 9); // week Mon 07 .. Sun 13
+  const plan = ['Mon', 'Tue', 'Wed', 'Fri', 'Sat'].map((day) => ({ day }));
+  const s = [{ date: '2026-12-07' }, { date: '2026-12-01' }];
+  const wk = L.weekDays(plan, s, [], wed);
+  assert.deepEqual(wk.map((x) => x.status), ['done', 'missed', 'today', 'rest', 'next', 'next', 'rest']);
+  assert.equal(wk[0].date, '2026-12-07');
+  const prev = L.weekDays(plan, s, [], wed, 1);
+  assert.equal(prev[0].date, '2026-11-30');
+  assert.deepEqual(prev.map((x) => x.status), ['missed', 'done', 'missed', 'rest', 'missed', 'missed', 'rest']);
+});
+
+test('historyStats: streak skips an unfinished current week, sessions, avg kcal', () => {
+  const wed = new Date(2026, 11, 9);
+  const plan = ['Mon', 'Tue'].map((day) => ({ day }));
+  const s = ['2026-11-30', '2026-12-01', '2026-11-23', '2026-11-24', '2026-11-16'].map((date) => ({ date }));
+  const food = [{ date: '2026-12-01', cal: 1000 }, { date: '2026-12-01', cal: 500 }, { date: '2026-12-02', cal: 1500 }, { date: '2026-12-03', cal: null }];
+  assert.deepEqual(L.historyStats(plan, s, [], food, wed), { target: 2, streak: 2, sessions: 5, avgCal: 1000 });
+  assert.equal(L.historyStats([], s, [], [], wed).streak, 0);
+  assert.equal(L.historyStats([], [], [], [], wed).avgCal, null);
+});

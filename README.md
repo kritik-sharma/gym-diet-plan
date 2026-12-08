@@ -46,5 +46,5 @@ The app finds the sheet by a hidden Drive property, not by name, so renaming or 
 - Sheet data is rendered only through `textContent` / `createElement`. Never use `innerHTML` with any data.
 - Every write uses `valueInputOption=RAW`, so text like `=IMPORTXML(...)` stays literal.
 - Everything stored locally is keyed `gt:<google permissionId>:…`. The offline queue only flushes to its owner's sheet.
-- There are no third-party scripts besides Google Identity Services, and no analytics.
+- There are no third-party scripts besides Google Identity Services, and no analytics. Fonts come from Google Fonts (CSS + font files only).
 - `vercel.json` sets the CSP. Keep COOP at `same-origin-allow-popups`: `same-origin` breaks the sign-in popup.

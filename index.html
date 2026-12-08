@@ -3,10 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0f766e">
+  <meta name="theme-color" content="#07090D">
   <title>Gym Tracker</title>
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@500;700&display=swap">
   <link rel="stylesheet" href="/style.css">
   <!-- Only third-party script. No SRI: Google updates this file in place (accepted risk). -->
   <script src="https://accounts.google.com/gsi/client"></script>
@@ -40,10 +42,10 @@
       <section id="view-history" hidden></section>
     </main>
     <nav class="tabs" aria-label="Sections">
-      <button type="button" data-view="today">Today</button>
-      <button type="button" data-view="diet">Diet</button>
-      <button type="button" data-view="plan">Plan</button>
-      <button type="button" data-view="history">History</button>
+      <button type="button" data-view="today"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/></svg>Today</button>
+      <button type="button" data-view="diet"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 3v7a2 2 0 0 0 2 2v9M11 3v7M17 21V3c-2 0-3.5 2.5-3.5 6s1.5 4 3.5 4"/></svg>Diet</button>
+      <button type="button" data-view="plan"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg>Plan</button>
+      <button type="button" data-view="history"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 20V11M10 20V5M16 20v-6M21 20H3"/></svg>History</button>
     </nav>
   </div>
 </body>

@@ -199,3 +199,35 @@ export function weekProgress(workouts, strength, cardio, d = new Date()) {
   const target = new Set(workouts.map((w) => w.day).filter((x) => DAYS.includes(x))).size;
   return { done, target };
 }
+
+// One week (Mon..Sun) of day statuses for the week strip and the consistency grid.
+// weeksBack = 0 is the current week. Status: done (anything logged) > today > rest (not in plan) > missed (past) > next.
+export function weekDays(workouts, strength, cardio, d = new Date(), weeksBack = 0) {
+  const planned = new Set(workouts.map((w) => w.day));
+  const logged = new Set([...strength, ...cardio].map((x) => x.date));
+  const today = localDate(d);
+  const mon = (d.getDay() + 6) % 7;
+  return DAYS.map((day, i) => {
+    const date = localDate(new Date(d.getFullYear(), d.getMonth(), d.getDate() - mon + i - 7 * weeksBack));
+    const status = logged.has(date) ? 'done' : date === today ? 'today' : !planned.has(day) ? 'rest' : date < today ? 'missed' : 'next';
+    return { day, date, status };
+  });
+}
+
+// History summary: full weeks in a row that hit the plan's day count (the current week counts once it's hit),
+// gym days and average calories (over days with food logged) in the last 30 days.
+export function historyStats(workouts, strength, cardio, food, d = new Date()) {
+  const target = new Set(workouts.map((w) => w.day).filter((x) => DAYS.includes(x))).size;
+  let streak = 0;
+  for (let wb = 0; target && wb < 52; wb++) {
+    const n = weekDays(workouts, strength, cardio, d, wb).filter((x) => x.status === 'done').length;
+    if (n >= target) streak++;
+    else if (wb > 0) break;
+  }
+  const since = daysAgo(30, d);
+  const sessions = new Set([...strength, ...cardio].map((x) => x.date).filter((x) => x >= since)).size;
+  const recent = food.filter((f) => f.date >= since);
+  const foodDays = new Set(recent.map((f) => f.date)).size;
+  const avgCal = foodDays ? Math.round(recent.reduce((t, f) => t + (f.cal ?? 0), 0) / foodDays) : null;
+  return { target, streak, sessions, avgCal };
+}

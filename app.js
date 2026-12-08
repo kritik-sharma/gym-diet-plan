@@ -343,26 +343,83 @@ function setSwap(date, day) {
   render();
 }
 
+// ---- small render helpers (no innerHTML; dynamic sizes go through CSSOM so the CSP needs no inline styles) ----
+const NS = 'http://www.w3.org/2000/svg';
+function svg(tag, attrs, ...kids) {
+  const el = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+  el.append(...kids);
+  return el;
+}
+const ICON = { check: 'M5 12l5 5 9-10', trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', swap: 'M7 7h12l-3-3M17 17H5l3 3' };
+const icon = (d, size = 18, width = 2) => svg('svg', {
+  width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+  'stroke-width': width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true',
+}, svg('path', { d }));
+function ring(size, stroke, frac, label, cls, ...center) {
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const f = Math.max(0, Math.min(frac || 0, 1));
+  const circle = (kind, extra = {}) => svg('circle', { class: kind, cx: size / 2, cy: size / 2, r, fill: 'none', 'stroke-width': stroke, ...extra });
+  const el = h('div', { className: `ring ${cls}`, role: 'img', ariaLabel: label },
+    svg('svg', { width: size, height: size, viewBox: `0 0 ${size} ${size}`, 'aria-hidden': 'true' },
+      circle('track'), ...(f > 0 ? [circle('fill', { 'stroke-linecap': 'round', 'stroke-dasharray': `${(c * f).toFixed(1)} ${c.toFixed(1)}` })] : [])),
+    h('div', { className: 'center' }, ...center));
+  el.style.width = el.style.height = `${size}px`;
+  return el;
+}
+function meter(frac) {
+  const bar = h('div');
+  bar.style.width = `${Math.max(0, Math.min(frac || 0, 1)) * 100}%`;
+  return h('div', { className: 'meter' }, bar);
+}
+const fmt = (n) => Math.round(n).toLocaleString('en-IN');
+const kicker = (d) => `${L.dayName(d)} · ${String(d.getDate()).padStart(2, '0')} ${d.toLocaleDateString('en-GB', { month: 'short' })}`;
+const WORD = { done: 'done', missed: 'missed', today: 'today', rest: 'rest day', next: 'upcoming' };
+const pageHead = (kick, title, side) => h('div', { className: 'page-head' },
+  h('div', {}, h('span', { className: 'kicker', textContent: kick }), h('h1', { textContent: title })), side);
+const smallHead = (title, hint) => h('div', { className: 'card-head' },
+  h('h2', { className: 'small', textContent: title }), hint ? h('span', { className: 'hint', textContent: hint }) : null);
+
 function renderToday() {
-  const today = L.localDate();
-  const weekday = L.dayName();
-  const day = L.todayPlanDay(readSwap(), today);
+  const now = new Date();
+  const today = L.localDate(now);
+  const weekday = L.dayName(now);
+  const day = L.todayPlanDay(readSwap(), today, now);
   const plan = L.rowsForDay(data.workouts, day);
+  const week = L.weekDays(data.workouts, data.strength, data.cardio, now);
+  const wk = L.weekProgress(data.workouts, data.strength, data.cardio, now);
+  const status = week.find((d) => d.day === day)?.status;
+  const swapped = day !== weekday;
+
+  const goal = wk.target
+    ? ring(60, 6, wk.done / wk.target, `${wk.done} of ${wk.target} gym days this week`, 'sm', h('span', { className: 'big', textContent: `${wk.done}/${wk.target}` }))
+    : null;
+  const strip = h('div', { className: 'week' }, week.map((d) => h('button', {
+    type: 'button', className: `day ${d.status}`, ariaPressed: String(d.day === day),
+    ariaLabel: `${d.day} ${d.date.slice(8)}: ${WORD[d.status]}`, onclick: () => setSwap(today, d.day),
+  }, h('span', { className: 'd', textContent: d.day[0] }), h('span', { className: 'n', textContent: d.date.slice(8) }), h('span', { className: 'dot' }))));
+  const note = swapped
+    ? h('div', { className: 'swap' }, icon(ICON.swap),
+      h('span', { textContent: `Doing ${day}'s workout today${status === 'missed' ? ' (missed)' : ''}` }),
+      h('button', { type: 'button', textContent: `Back to ${weekday}`, onclick: () => setSwap(today, weekday) }))
+    : h('p', { className: 'hint', textContent: wk.target
+      ? `Missed a day? Pick it above and do it today. It counts toward your ${wk.target}.`
+      : 'Add workouts in Plan to set your weekly goal.' });
+
+  const title = !plan.length ? 'Rest day' : swapped ? `${day}'s workout` : 'Today';
   const root = $('view-today');
-  const pick = h('select', { onchange: () => setSwap(today, pick.value) },
-    L.DAYS.map((d) => h('option', { value: d, textContent: d === weekday ? `${d} (today)` : `${d}'s workout` })));
-  pick.value = day;
-  const wk = L.weekProgress(data.workouts, data.strength, data.cardio);
   root.replaceChildren(
-    h('h2', { textContent: `${weekday} · ${today}` }),
-    h('label', { className: 'field' }, h('span', { textContent: 'Doing' }), pick));
-  if (wk.target) root.append(h('p', { className: 'totals', textContent: `This week: ${wk.done} / ${wk.target} gym days` }));
-  if (!plan.length) root.append(h('p', { className: 'empty', textContent: `No workout planned for ${day}. Pick another day above, or add one in Plan.` }));
+    pageHead(kicker(now), title, goal),
+    h('section', { className: 'card' }, smallHead('This week', 'Tap a day to do its workout'), strip, note));
+  if (!plan.length) root.append(h('p', { className: 'empty', textContent: `Nothing planned for ${day}. Recover, or pick a missed day above.` }));
   for (const w of plan) root.append(w.type === 'cardio' ? cardioCard(w, today) : strengthCard(w, today));
 }
 
-function cardHead(title, sub) {
-  return h('header', { className: 'card-head' }, h('h3', { textContent: title }), sub ? h('span', { className: 'muted', textContent: sub }) : null);
+function cardHead(title, sub, tag) {
+  return h('header', { className: 'card-head' },
+    h('div', {}, tag ? h('span', { className: tag === 'CARDIO' ? 'tag cardio' : 'tag', textContent: tag }) : null, h('h3', { textContent: title })),
+    sub ? h('span', { className: 'chip', textContent: sub }) : null);
 }
 
 // Today's per-exercise session state, in memory only: +/- set count and typed-but-unlogged values.
@@ -393,11 +450,12 @@ function strengthCard(w, today) {
   const edit = (set, key, value) => st.edits.set(set, { ...st.edits.get(set), [key]: value });
 
   const rowEl = (r) => {
-    const name = h('span', { className: 'set-no', textContent: `Set ${r.set}` });
+    const no = h('span', { className: 'set-no', textContent: String(r.set) });
     if (r.log) {
-      return h('li', { className: 'set-row logged' }, name,
-        h('span', { className: 'set-done', textContent: `${r.reps ?? '?'} reps × ${r.weight ?? 0} kg` }),
-        h('span', { className: 'tick', textContent: '✓', ariaLabel: 'logged' }));
+      return h('li', { className: 'set-row logged', ariaLabel: `Set ${r.set} logged: ${r.reps ?? '?'} reps at ${r.weight ?? 0} kg` }, no,
+        h('span', { className: 'val', textContent: String(r.reps ?? '?') }),
+        h('span', { className: 'val', textContent: String(r.weight ?? 0) }),
+        h('span', { className: 'done-chip' }, icon(ICON.check, 16, 3), 'Done'));
     }
     const reps = numInput(r.reps, `Set ${r.set} reps`, (v) => edit(r.set, 'reps', v));
     const weight = numInput(r.weight, `Set ${r.set} weight in kg`, (v) => {
@@ -416,27 +474,29 @@ function strengthCard(w, today) {
         set: r.set, reps: rp, weight: wt ?? 0, notes: '',
       }));
     };
-    return h('li', { className: 'set-row' }, name,
-      h('label', { className: 'unit' }, reps, h('span', { textContent: 'reps' })),
-      h('label', { className: 'unit' }, weight, h('span', { textContent: 'kg' })),
-      h('button', { type: 'button', className: 'primary', textContent: 'Done', onclick: log }));
+    return h('li', { className: 'set-row' }, no, reps, weight,
+      h('button', { type: 'button', className: 'ghost', textContent: 'Log', ariaLabel: `Log set ${r.set}`, onclick: log }));
   };
 
   const lastRow = rows.at(-1);
   const canRemove = rows.length > 1 && !lastRow.log;
-  const target = `${w.sets || '?'} × ${w.reps || '?'}${w.weight ? ` @ ${w.weight} kg` : ''}`;
+  const target = `${w.sets || '?'} × ${w.reps || '?'}${w.weight ? ` @ ${w.weight}` : ''}`;
   return h('article', { className: 'card' },
-    cardHead(w.exercise, target),
-    w.notes ? h('p', { className: 'muted', textContent: w.notes }) : null,
-    last.length ? h('p', { className: 'hint', textContent: `Last time (${last[0].date}): ${L.formatSets(last)}` }) : null,
+    h('header', { className: 'card-head' },
+      h('div', {}, h('span', { className: 'tag', textContent: 'LIFT' }), h('h3', { textContent: w.exercise }),
+        last.length ? h('span', { className: 'hint', textContent: `Last (${last[0].date}): ${L.formatSets(last)}` }) : null),
+      h('span', { className: 'chip', textContent: target })),
+    w.notes ? h('p', { className: 'hint', textContent: w.notes }) : null,
+    h('div', { className: 'set-cols', ariaHidden: 'true' },
+      h('span', { textContent: 'SET' }), h('span', { textContent: 'REPS' }), h('span', { textContent: 'KG' }), h('span')),
     h('ol', { className: 'set-list' }, rows.map(rowEl)),
     h('div', { className: 'set-actions' },
-      h('button', { type: 'button', className: 'secondary', textContent: '− set', disabled: !canRemove, onclick: () => {
+      h('button', { type: 'button', className: 'secondary', textContent: '− Set', disabled: !canRemove, onclick: () => {
         st.edits.delete(lastRow.set);
         st.extra = rows.length - 1 - planned;
         render();
       } }),
-      h('button', { type: 'button', className: 'secondary', textContent: '+ set', onclick: () => {
+      h('button', { type: 'button', className: 'secondary', textContent: '+ Set', onclick: () => {
         st.extra = rows.length + 1 - planned;
         render();
       } })));
@@ -462,28 +522,31 @@ function cardioCard(w, today) {
     logEntry('CardioLog', L.cardioToRow({ id: crypto.randomUUID(), ts: new Date().toISOString(), date: today, activity: w.exercise, ...v }));
   };
   return h('article', { className: 'card' },
-    cardHead(w.exercise, 'Cardio'),
-    w.notes ? h('p', { className: 'muted', textContent: w.notes }) : null,
-    last ? h('p', { className: 'hint', textContent: `Last time (${last.date}): ${fmtCardio(last)}` }) : null,
-    done.length ? h('ul', { className: 'sets' }, done.map((c) => h('li', { textContent: fmtCardio(c) }))) : null,
+    cardHead(w.exercise, w.reps ? `${w.reps} min` : '', 'CARDIO'),
+    w.notes ? h('p', { className: 'hint', textContent: w.notes }) : null,
+    last ? h('p', { className: 'hint', textContent: `Last (${last.date}): ${fmtCardio(last)}` }) : null,
+    done.length ? h('ul', { className: 'list' }, done.map((c) => h('li', {},
+      h('span', { className: 'done-chip' }, icon(ICON.check, 16, 3)), h('div', { className: 'body' }, h('strong', { textContent: fmtCardio(c) }))))) : null,
     h('div', { className: 'grid' }, Object.values(f).map((x) => x.label)),
     h('button', { type: 'button', className: 'primary', textContent: 'Log cardio', onclick: add }));
 }
 
 function renderDiet() {
-  const today = L.localDate();
-  const day = L.dayName();
+  const now = new Date();
+  const today = L.localDate(now);
+  const day = L.dayName(now);
   const meals = L.rowsForDay(data.diet, day).sort((a, b) => a.time.localeCompare(b.time));
   const planned = L.dayTotals(meals);
   const eaten = data.food.filter((x) => x.date === today);
   const ate = L.dayTotals(eaten);
-  const vs = (a, b) => (b ? `${a} / ${b}` : `${a}`);
   const logFood = (v) => logEntry('FoodLog', L.foodToRow({ id: crypto.randomUUID(), ts: new Date().toISOString(), date: today, ...v }));
 
   const f = {
-    food: field('Food', '', 'text'), qty: field('Quantity', '', 'text'),
-    cal: field('Calories (est.)'), protein: field('Protein (g)'),
+    food: field('What did you eat?', '', 'text'), qty: field('Qty', '', 'text'),
+    cal: field('kcal (est.)'), protein: field('Protein g'),
   };
+  f.food.input.placeholder = 'e.g. Paneer wrap';
+  f.qty.input.placeholder = '1 plate';
   const add = () => {
     const v = Object.fromEntries(Object.entries(f).map(([k, x]) => [k, x.input.value]));
     if (!L.str(v.food)) return setStatus('Enter what you ate.', true);
@@ -492,30 +555,49 @@ function renderDiet() {
     logFood(v);
   };
 
+  const fuel = h('section', { className: 'card fuel' },
+    ring(128, 10, planned.cal ? ate.cal / planned.cal : 0,
+      planned.cal ? `${ate.cal} of ${planned.cal} planned kcal eaten` : `${ate.cal} kcal eaten`, '',
+      h('span', { className: 'big', textContent: fmt(ate.cal) }),
+      h('span', { className: 'small', textContent: planned.cal ? `of ${fmt(planned.cal)} kcal` : 'kcal eaten' })),
+    h('div', { className: 'side' },
+      h('div', {},
+        h('span', { className: 'label', textContent: planned.cal ? 'Left today' : 'Eaten today' }),
+        h('div', { className: 'left', textContent: `${fmt(planned.cal ? Math.max(planned.cal - ate.cal, 0) : ate.cal)} kcal` })),
+      h('div', {},
+        h('div', { className: 'meter-row' }, h('span', { className: 'muted', textContent: 'Protein' }),
+          h('b', { textContent: planned.protein ? `${ate.protein} / ${planned.protein} g` : `${ate.protein} g` })),
+        meter(planned.protein ? ate.protein / planned.protein : 0))));
+
   const root = $('view-diet');
   root.replaceChildren(
-    h('h2', { textContent: `${day} · ${today}` }),
-    h('p', { className: 'totals', textContent: `Eaten: ${vs(ate.cal, planned.cal)} kcal · ${vs(ate.protein, planned.protein)} g protein` }),
-    h('article', { className: 'card' }, cardHead('Log food'),
-      h('div', { className: 'grid' }, Object.values(f).map((x) => x.label)),
-      h('button', { type: 'button', className: 'primary', textContent: 'Log food', onclick: add })));
-  if (eaten.length) root.append(h('article', { className: 'card' }, cardHead('Eaten today'), h('ul', { className: 'sets' }, eaten.map(foodItem))));
-  root.append(h('h3', { textContent: `${day}'s planned meals` }));
+    pageHead(kicker(now), 'Fuel'),
+    fuel,
+    h('section', { className: 'card' }, smallHead('Log food'), f.food.label,
+      h('div', { className: 'grid three' }, f.qty.label, f.cal.label, f.protein.label),
+      h('button', { type: 'button', className: 'primary', textContent: 'Log food', onclick: add })),
+    h('h2', { className: 'label', textContent: `${day}'s planned meals · tap when eaten` }));
   if (!meals.length) root.append(h('p', { className: 'empty', textContent: `No meals planned for ${day}. Add some in Plan.` }));
   for (const m of meals) {
-    const macros = [m.cal && `${m.cal} kcal`, m.protein && `${m.protein} g protein`].filter(Boolean).join(' · ');
-    root.append(h('article', { className: 'card' },
-      cardHead(m.meal || 'Meal', m.time),
-      h('p', { textContent: [m.food, m.qty].filter(Boolean).join(' — ') }),
-      macros ? h('p', { className: 'muted', textContent: macros }) : null,
-      h('button', { type: 'button', className: 'secondary', textContent: 'Ate this', onclick: () =>
-        logFood({ food: m.food || m.meal, qty: m.qty, cal: m.cal, protein: m.protein }) })));
+    const isEaten = eaten.some((x) => eq(x.food, m.food || m.meal));
+    root.append(h('div', { className: 'meal' },
+      h('span', { className: 'time', textContent: m.time || '—' }),
+      h('div', { className: 'body' }, h('strong', { textContent: m.meal || 'Meal' }),
+        h('span', { textContent: [m.food, m.qty, m.cal && `${m.cal} kcal`].filter(Boolean).join(' · ') })),
+      h('button', {
+        type: 'button', className: isEaten ? 'primary' : 'ghost', textContent: isEaten ? 'Eaten' : 'Ate this', disabled: isEaten,
+        ariaLabel: isEaten ? `${m.meal || 'Meal'} eaten` : `Mark ${m.meal || 'meal'} as eaten`,
+        onclick: () => logFood({ food: m.food || m.meal, qty: m.qty, cal: m.cal, protein: m.protein }),
+      })));
   }
+  root.append(h('section', { className: 'card' }, smallHead('Eaten today'),
+    eaten.length ? h('ul', { className: 'list' }, eaten.map(foodItem)) : h('p', { className: 'hint', textContent: 'Nothing logged yet today.' })));
 }
 
-const foodItem = (x) => h('li', {}, h('strong', { textContent: x.food }),
-  [x.qty && ` (${x.qty})`, x.cal != null && ` · ${x.cal} kcal`, x.protein != null && ` · ${x.protein} g protein`].filter(Boolean).join(''),
-  h('button', { type: 'button', className: 'link danger', textContent: 'Delete', ariaLabel: `Delete ${x.food}`, onclick: () => deleteFood(x) }));
+const foodItem = (x) => h('li', {},
+  h('div', { className: 'body' }, h('strong', { textContent: x.food }),
+    h('span', { textContent: [x.qty, x.cal != null && `${x.cal} kcal`, x.protein != null && `${x.protein} g protein`].filter(Boolean).join(' · ') })),
+  h('button', { type: 'button', className: 'icon danger', ariaLabel: `Delete ${x.food}`, onclick: () => deleteFood(x) }, icon(ICON.trash)));
 
 // Removes a food entry: from the offline queue if it hasn't synced yet, else its row(s) in the sheet.
 // Holds the flush lock so a sync can't land the row mid-delete.
@@ -624,21 +706,47 @@ async function savePlan() {
 }
 
 function renderHistory() {
-  const hist = L.historyByDate(data, L.daysAgo(30));
+  const now = new Date();
+  const st = L.historyStats(data.workouts, data.strength, data.cardio, data.food, now);
+  const hist = L.historyByDate(data, L.daysAgo(30, now));
+  const weeks = [4, 3, 2, 1, 0].map((wb) => L.weekDays(data.workouts, data.strength, data.cardio, now, wb));
+  const stat = (value, label, cls = '') => h('div', { className: 'stat' }, h('b', { className: cls, textContent: value }), h('span', { textContent: label }));
+  const heat = h('div', { className: 'heat' },
+    L.DAYS.map((d) => h('span', { className: 'h', ariaHidden: 'true', textContent: d[0] })), h('span'),
+    weeks.map((wk) => {
+      const n = wk.filter((x) => x.status === 'done').length;
+      return [
+        ...wk.map((x) => h('span', { className: `cell ${x.status}`, role: 'img', ariaLabel: `${x.day} ${x.date}: ${WORD[x.status]}` })),
+        h('span', { className: st.target && n >= st.target ? 'count hit' : 'count', textContent: st.target ? `${n}/${st.target}` : String(n) }),
+      ];
+    }).flat());
+  const legend = h('div', { className: 'legend' },
+    h('span', {}, h('i', { className: 'done' }), 'Trained'), h('span', {}, h('i', { className: 'missed' }), 'Missed'), h('span', {}, h('i', { className: 'rest' }), 'Rest'));
+
   const root = $('view-history');
   root.replaceChildren(
-    h('h2', { textContent: 'Last 30 days' }),
-    h('a', { href: `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/edit`, target: '_blank', rel: 'noopener noreferrer', textContent: 'Open in Google Sheets ↗' }));
+    pageHead('Last 30 days', 'History',
+      h('a', { href: `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/edit`, target: '_blank', rel: 'noopener noreferrer', textContent: 'Open sheet ↗' })),
+    h('div', { className: 'stats' },
+      stat(String(st.streak), st.streak === 1 ? 'week on goal' : 'weeks in a row on goal', 'accent'),
+      stat(String(st.sessions), 'gym days'),
+      stat(st.avgCal == null ? '—' : fmt(st.avgCal), 'avg kcal / day', 'cyan')),
+    h('section', { className: 'card' }, smallHead('Consistency', st.target ? `goal ${st.target} / week` : 'add a plan to set a goal'), heat, legend));
   if (!hist.size) root.append(h('p', { className: 'empty', textContent: 'Nothing logged yet.' }));
   for (const [date, { strength, cardio, food }] of hist) {
     const sets = L.groupBy(strength.sort((a, b) => (a.set ?? 0) - (b.set ?? 0)), (s) => s.exercise);
     const t = L.dayTotals(food);
+    const trained = strength.length || cardio.length;
     root.append(h('article', { className: 'card' },
-      cardHead(`${L.dayName(new Date(`${date}T12:00`))} · ${date}`, food.length ? `${t.cal} kcal · ${t.protein} g protein` : ''),
-      strength.length || cardio.length ? h('ul', { className: 'sets' },
-        [...sets].map(([ex, s]) => h('li', {}, h('strong', { textContent: ex }), `: ${L.formatSets(s)}`)),
-        cardio.map((c) => h('li', {}, h('strong', { textContent: c.activity }), `: ${fmtCardio(c)}`))) : null,
-      food.length ? h('ul', { className: 'sets' }, food.map(foodItem)) : null));
+      h('header', { className: 'card-head' },
+        h('h3', { textContent: kicker(new Date(`${date}T12:00`)) }),
+        trained ? h('span', { className: 'tag', textContent: 'TRAINED' }) : null),
+      [...sets].map(([ex, s]) => h('div', { className: 'lift' }, h('span', { textContent: ex }), h('span', { textContent: L.formatSets(s) }))),
+      cardio.map((c) => h('div', { className: 'lift' }, h('span', { textContent: c.activity }), h('span', { textContent: fmtCardio(c) }))),
+      food.length ? h('div', { className: 'food-sum' },
+        h('span', { textContent: `${food.length} item${food.length > 1 ? 's' : ''} eaten` }),
+        h('b', { textContent: `${fmt(t.cal)} kcal · ${t.protein} g` })) : null,
+      food.length ? h('ul', { className: 'list' }, food.map(foodItem)) : null));
   }
 }
 
